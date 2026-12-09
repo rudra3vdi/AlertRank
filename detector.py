@@ -17,11 +17,6 @@ class AnomalyDetector:
         self.model = xgb.XGBClassifier(
             objective='multi:softprob',
             eval_metric='mlogloss',
-            # NOTE: `use_label_encoder` was removed from XGBoost's sklearn API
-            # in 1.6+ (it does nothing in the xgboost==2.0.3 this project
-            # pins) -- passing it raises a TypeError at construction time,
-            # before training even starts. Label encoding is already handled
-            # explicitly below via self.label_encoder, so it isn't needed.
             max_depth=6,
             learning_rate=0.1,
             n_estimators=150,
@@ -31,17 +26,13 @@ class AnomalyDetector:
         self.feature_cols = None
         self.alert_threshold = None  # set by optimize_precision_at_k after training
 
-    def prepare_training_data(self, df_raw: pd.DataFrame, profiler: ProfilerPipeline):
-        """Merges profiler scores with raw + engineered features for the supervised model."""
-        df = profiler.fit_transform_features(df_raw)
-        df['baseline_anomaly_score'] = profiler.compute_anomaly_scores(df_raw)
+    def prepare_training_data(self, df_processed: pd.DataFrame, profiler: ProfilerPipeline):
+        """Adds the profiler's baseline score to the engineered features
+        (as returned by ProfilerPipeline.build_profiles) for the supervised model."""
+        df = df_processed.copy()
+        df['baseline_anomaly_score'] = profiler.score_processed(df)
 
-        self.feature_cols = (
-            profiler.cat_cols
-            + ['session_duration', 'hour', 'day_of_week']
-            + profiler.seq_feature_cols
-            + ['baseline_anomaly_score']
-        )
+        self.feature_cols = profiler.model_features + ['baseline_anomaly_score']
 
         X = df[self.feature_cols]
         y = self.label_encoder.fit_transform(df['label'])
@@ -54,12 +45,7 @@ class AnomalyDetector:
         """Finds the score threshold that corresponds to the top-k_fraction
         most-anomalous events (the 'realistic analyst alert budget' from the
         evaluation criteria), and reports precision/recall AT that budget.
-        NOTE: in the original submission this method existed but was never
-        called anywhere -- the dashboard's "Top 1% Alert Budget" heading
-        wasn't backed by any actual top-1% computation, just a user-movable
-        0.50 probability slider. This wires it up for real and persists the
-        resulting threshold so the dashboard can use it as a principled
-        default instead of an arbitrary number.
+        The threshold is saved so the dashboard can show it for reference.
         """
         normal_idx = self.label_encoder.transform(['normal'])[0]
         anomaly_probs = 1.0 - y_probs[:, normal_idx]
@@ -80,6 +66,7 @@ class AnomalyDetector:
         print(f"Recall@K:         {recall_at_k:.2%}  (of all true anomalies, % caught within the budget)")
 
         self.alert_threshold = float(threshold)
+        os.makedirs('models', exist_ok=True)
         joblib.dump(self.alert_threshold, 'models/alert_threshold.pkl')
         return threshold
 
@@ -112,17 +99,17 @@ if __name__ == "__main__":
     print("Loading synthetic training data...")
     train_path = "data/train_logs.csv"
     if not os.path.exists(train_path):
-        raise FileNotFoundError("Please run data_generator.py first.")
+        raise FileNotFoundError("data/train_logs.csv not found. Run `python data_generator.py` first.")
 
     df_train = pd.read_csv(train_path)
 
     # 1. Initialize and run Profiler
     profiler = ProfilerPipeline()
-    profiler.build_profiles(df_train)
+    df_processed = profiler.build_profiles(df_train)
 
     # 2. Initialize and run Detector
     detector = AnomalyDetector()
-    X, y = detector.prepare_training_data(df_train, profiler)
+    X, y = detector.prepare_training_data(df_processed, profiler)
     detector.train(X, y)
 
     print("Machine Learning Pipeline completed successfully.")

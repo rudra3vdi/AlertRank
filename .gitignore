@@ -16,10 +16,8 @@ venv/
 .DS_Store
 Thumbs.db
 
-# Model files
-models/*.pkl
-models/*.joblib
-models/*.h5
-models/*.pt
-models/*.pth
-models/*.onnx
+# Trained model artefacts (regenerate with `python detector.py`)
+models/
+
+# Runtime analyst feedback written by the dashboard
+data/analyst_feedback.json

@@ -20,16 +20,12 @@ class RiskExplainer:
     def _extract_class_shap_row(shap_values, pred_class_idx: int, row_pos: int = 0) -> np.ndarray:
         """Returns the 1D per-feature SHAP array for one predicted class.
 
-        NOTE: TreeExplainer.shap_values() for multi-class models has
-        returned two different shapes across SHAP/XGBoost version
-        combinations in the wild:
+        TreeExplainer.shap_values() for multi-class models returns one of
+        two shapes depending on the SHAP/XGBoost versions installed:
           (a) a LIST of length n_classes, each item an (n_samples, n_features)
-              array -- the convention the original code assumed, or
+              array, or
           (b) a single ndarray shaped (n_samples, n_features, n_classes).
-        Since this review's sandbox has no internet access to install the
-        exact pinned shap==0.44.1 / xgboost==2.0.3 combination and confirm
-        which one applies here, this handles BOTH shapes rather than
-        assuming (a) and risking an IndexError/shape mismatch at demo time.
+        Both are handled here.
         """
         if isinstance(shap_values, list):
             return np.asarray(shap_values[pred_class_idx][row_pos])
@@ -69,7 +65,8 @@ class RiskExplainer:
         top_factors = [{"feature": f, "impact": float(v)} for f, v in top_3]
 
         factor_names = [f[0].replace('_', ' ').title() for f in top_3]
-        human_readable = f"Flagged as {pred_class_name.upper()} primarily due to anomalous {factor_names[0]} and {factor_names[1]}."
+        human_readable = (f"Flagged as {pred_class_name.upper()} primarily due to anomalous "
+                          f"{' and '.join(factor_names[:2])}.")
 
         return {
             "predicted_class": pred_class_name,

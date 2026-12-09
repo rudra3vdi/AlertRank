@@ -31,13 +31,11 @@ COMMAND_SEQUENCES = [
     "login_failed"
 ]
 
-# NOTE on labels: every attack pattern below produces its OWN dedicated
-# device_fingerprint / IP / geo string. That is intentional and realistic
-# (attacker infrastructure genuinely differs from user infrastructure) --
-# but see profiler.py, which turns "was this fingerprint ever seen for this
-# entity before" and "distance/time since the entity's last event" into
-# proper numeric, behavioural features. That's what lets the detector
-# generalize instead of memorizing these exact strings.
+# NOTE on labels: attack patterns use their own device fingerprints / IPs /
+# locations, as real attacker infrastructure would. profiler.py turns these
+# into behavioural features ("was this fingerprint seen for this entity
+# before", "distance/time since the entity's last event") so the detector
+# learns behaviour rather than memorizing exact strings.
 
 
 class SyntheticDataGenerator:
@@ -148,16 +146,10 @@ class SyntheticDataGenerator:
     def _inject_impossible_travel(self, base_time: datetime, entity_id: str):
         """Pattern 2: Distant geographic logins in an implausible timeframe.
 
-        FIX: only the SECOND ("arrival") event is actually anomalous on its
-        own merits -- the first login is completely ordinary. The original
-        code labeled BOTH rows 'impossible_travel', which forced the model
-        to try to learn that an entirely normal-looking row is anomalous
-        (unlearnable from that row's own features, since the anomaly is a
-        *relationship* between the two rows). We now label the first leg
-        'normal' and let profiler.py's geo-velocity feature (distance/time
-        vs the entity's OWN previous event) carry the actual signal on the
-        second leg -- which is also a *varied* distant city each time,
-        not a single hardcoded destination.
+        Only the second ("arrival") event is labelled anomalous: the first
+        login is ordinary, and the anomaly is the relationship between the
+        two, which profiler.py's geo-velocity feature captures. The far city
+        is picked at random (at least 2,000 km away) each time.
         """
         profile = self.entity_profiles[entity_id]
         home_city = profile["primary_geo"]
@@ -374,7 +366,7 @@ class SyntheticDataGenerator:
 
 
 if __name__ == "__main__":
-    print("--- AI-Powered Behavioral Anomaly Detection ---")
+    print("--- LatentTrace: AI-Powered Behavioral Anomaly Detection ---")
     print("Initializing Data Generator...\n")
     generator = SyntheticDataGenerator()
     generator.generate_datasets()

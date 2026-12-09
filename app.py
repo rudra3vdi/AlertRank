@@ -14,8 +14,10 @@ from explainability import RiskExplainer
 # -------------------------------------------------------------------------
 # PAGE CONFIGURATION & STYLING
 # -------------------------------------------------------------------------
+AUTHOR = "Rudra Trivedi"
+
 st.set_page_config(
-    page_title="SOC Behavioral Anomaly Engine",
+    page_title="LatentTrace | SOC Behavioral Anomaly Engine",
     page_icon="SOC",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -181,9 +183,8 @@ def load_ml_pipeline():
 
     explainer = RiskExplainer()
 
-    # Real top-1%-alert-budget threshold computed during training (see
-    # detector.py's optimize_precision_at_k). Falls back to 0.50 only if an
-    # older model directory doesn't have it yet.
+    # Top-1% alert-budget threshold computed during training (see
+    # detector.py's optimize_precision_at_k), shown for reference.
     alert_threshold = DEFAULT_ALERT_THRESHOLD
     if os.path.exists('models/alert_threshold.pkl'):
         alert_threshold = joblib.load('models/alert_threshold.pkl')
@@ -209,20 +210,21 @@ def save_feedback(feedback_data):
         json.dump(feedback_data, f, indent=2)
 
 
+def event_key(df: pd.DataFrame) -> pd.Series:
+    """Stable identifier for an event, used to key analyst feedback, so
+    verdicts stay attached to the right event even if row order changes."""
+    return (df['entity_id'].astype(str) + "|" + df['timestamp'].astype(str) + "|"
+            + df['source_ip'].astype(str) + "|" + df['resource_accessed'].astype(str))
+
+
 @st.cache_data
 def run_inference(df_raw: pd.DataFrame, _profiler, _explainer):
     """Processes raw logs through profiler and detector to predict anomaly
-    types and scores. Cached on df_raw's content: the original version of
-    this function ran, uncached, on every single widget interaction
-    (slider drag, tab switch, button click) because Streamlit reruns the
-    whole script top-to-bottom on every interaction. Combined with the
-    (since-fixed) slow row-by-row scoring loop in profiler.py, that meant
-    every click could take on the order of minutes on a full-size dataset.
-    Leading underscores on _profiler/_explainer tell Streamlit's cache not
-    to try to hash those (they're already de-duplicated via
-    @st.cache_resource in load_ml_pipeline)."""
-    df_proc = _profiler.transform_features(df_raw.copy())
-    df_proc['baseline_anomaly_score'] = _profiler.compute_anomaly_scores(df_raw)
+    types and scores. Cached on df_raw's content so widget interactions don't
+    re-run the whole pipeline (leading underscores tell Streamlit not to hash
+    the model objects). Call run_inference.clear() after a profile refresh."""
+    df_proc = _profiler.transform_features(df_raw)
+    df_proc['baseline_anomaly_score'] = _profiler.score_processed(df_proc)
 
     feature_cols = _explainer.feature_cols
     X = df_proc[feature_cols]
@@ -244,35 +246,38 @@ def run_inference(df_raw: pd.DataFrame, _profiler, _explainer):
     })
 
     df_combined = pd.concat([df_raw.reset_index(drop=True), df_res], axis=1)
+    df_combined['event_key'] = event_key(df_combined)
     df_proc = df_proc.reset_index(drop=True)
     return df_combined, df_proc
 
 
-def maybe_refresh_entity_profile(profiler, feedback, df_results, entity_id):
-    """Concept-drift hook: once an entity has a few analyst-rejected
-    (false-positive) alerts on record, re-fit that entity's baseline
-    excluding those rows, so a legitimate new pattern stops being
-    permanently re-flagged. This is what actually consumes the analyst
-    feedback loop -- in the original submission, feedback was written to
-    disk for display purposes only and never fed back into any model."""
-    rejected = [
-        int(idx) for idx, v in feedback.items()
-        if v.get("status") == "FALSE_POSITIVE"
-        and idx.isdigit()
-        and int(idx) in df_results.index
-        and df_results.loc[int(idx), 'entity_id'] == entity_id
-    ]
-    if len(rejected) >= 3:
-        return profiler.update_profile(entity_id, rejected_indices=rejected)
-    return False
+FP_REFRESH_MIN = 3  # false positives needed before an entity's profile is refreshed
+
+
+def maybe_refresh_entity_profile(profiler, feedback, df_raw, df_results, entity_id):
+    """Concept-drift hook: once an entity has FP_REFRESH_MIN or more
+    analyst-confirmed false positives, those events are treated as legitimate
+    behaviour and the entity's baseline is re-fitted with them included, so
+    the same new pattern stops being re-flagged."""
+    fp_keys = {k for k, v in feedback.items() if v.get("status") == "FALSE_POSITIVE"}
+    mask = (df_results['entity_id'] == entity_id) & df_results['event_key'].isin(fp_keys)
+    if mask.sum() < FP_REFRESH_MIN:
+        return False
+    approved = df_raw.reset_index(drop=True).loc[mask.values]
+    return profiler.update_profile(entity_id, approved_events=approved)
 
 
 # -------------------------------------------------------------------------
 # MAIN DASHBOARD INTERFACE
 # -------------------------------------------------------------------------
 def main():
-    st.title("AI-Powered Behavioral Anomaly Detection SOC Dashboard")
-    st.caption("Real-Time Autonomous Intrusion Profiling & SHAP Explainability Engine")
+    st.title("LatentTrace: Behavioral Anomaly Detection SOC Dashboard")
+    st.caption(f"Real-Time Autonomous Intrusion Profiling & SHAP Explainability Engine · Built by {AUTHOR}")
+
+    # messages set just before st.rerun() would otherwise never be seen
+    flash = st.session_state.pop("flash", None)
+    if flash:
+        getattr(st, flash[0])(flash[1])
 
     profiler, explainer, trained_alert_threshold = load_ml_pipeline()
     if not profiler or not explainer:
@@ -291,14 +296,10 @@ def main():
     # ---------------------------------------------------------------------
     # ALERT BUDGET: exactly top-K by rank, not a probability threshold
     # ---------------------------------------------------------------------
-    # A percentile/threshold cutoff (what this used to do) breaks the moment
-    # MORE than 1% of events tie at the same top score -- `>= threshold`
-    # then lets ALL of them through, not just 1%. Confirmed on your real
-    # model: it's confident enough that ~4% of events tie at the exact max
-    # score, so a value-based cutoff can't hit a 1% budget no matter what
-    # value it uses. A budget is a COUNT, so it needs a rank-based cap:
-    # always take exactly the top K rows (ties broken by recency), which
-    # holds regardless of how large the tied cluster at the top is.
+    # A probability cutoff breaks as soon as more than 1% of events tie at the
+    # same top score (`>= threshold` lets all of them through). A budget is a
+    # COUNT, so it uses a rank-based cap: always take exactly the top K rows
+    # (ties broken by recency), however large the tied cluster at the top is.
     total_events = len(df_results)
     budget_k = max(1, math.ceil(0.01 * total_events))
     ranked_all = df_results.sort_values(['risk_score', 'timestamp'], ascending=[False, False], kind='stable')
@@ -311,6 +312,7 @@ def main():
     # SIDEBAR CONTROLS
     # ---------------------------------------------------------------------
     st.sidebar.header("Triaging Controls")
+    st.sidebar.caption(f"LatentTrace by **{AUTHOR}**")
 
     st.sidebar.caption(
         f"Alert budget: top **{budget_k}** events (~1% of {total_events:,}). "
@@ -374,17 +376,15 @@ def main():
 
     total_alerts = len(budget_df)  # the headline number always reflects the actual budget size
     critical_alerts = len(df_results[df_results['risk_score'] >= 0.85])
-    # "Cold-start" = entity_id never appeared in TRAINING at all (uses the
-    # full training-time entity roster, not just entities dense enough to
-    # get their own IsolationForest -- the original KPI conflated "brand
-    # new" with "seen, but with sparse history").
+    # "Cold-start" = entity_id never appeared in training at all (the full
+    # training roster, not just entities dense enough for their own model).
     known_entities = set(getattr(profiler, 'entity_history', {}).keys()) or set(profiler.entity_models.keys())
     cold_starts = len(df_results[~df_results['entity_id'].isin(known_entities)])
-    triage_count = len(feedback)
+    triage_count = int(df_results['event_key'].isin(feedback.keys()).sum())
 
     col1.metric("Total Events Telemetry", f"{total_events:,}")
     col2.metric("Alert Budget (Top ~1%)", f"{total_alerts:,}", delta=f"{round(total_alerts/max(1,total_events)*100, 1)}%")
-    col3.metric("Critical Risk Alerts", f"{critical_alerts:,}", delta_color="inverse")
+    col3.metric("Critical Risk Alerts", f"{critical_alerts:,}")
     col4.metric("Cold-Start Entities", f"{cold_starts:,}")
     col5.metric("Analyst Triaged", f"{triage_count}")
 
@@ -402,7 +402,7 @@ def main():
             st.info("No alerts match the selected threshold criteria.")
         else:
             display_df = filtered_df.copy()
-            display_df['Analyst_Status'] = display_df.index.astype(str).map(lambda idx: feedback.get(idx, {}).get("status", "UNREVIEWED"))
+            display_df['Analyst_Status'] = display_df['event_key'].map(lambda k: feedback.get(k, {}).get("status", "UNREVIEWED"))
 
             cols = ['risk_score', 'predicted_label', 'entity_id', 'entity_type', 'timestamp',
                     'geo_location', 'resource_accessed', 'Analyst_Status', 'source_ip']
@@ -450,11 +450,9 @@ def main():
 
             with d_col2:
                 st.markdown("### AI Assessment")
-                # insider_drift is explicitly an "edge case ... used for
-                # false-positive tuning" per the problem statement, not a
-                # confirmed threat -- so it gets an amber warning banner
-                # instead of the same red "error" treatment as a confirmed
-                # attack pattern like brute force or credential stuffing.
+                # insider_drift is an ambiguous edge case (possibly a
+                # legitimate role change), so it gets an amber warning rather
+                # than the red treatment used for confirmed attack patterns.
                 if alert_row['predicted_label'] == 'insider_drift':
                     st.warning(f"Ambiguous Pattern (edge case): {alert_row['predicted_label'].upper()} -- gradually expanding access. May be a legitimate role change; recommend manual review rather than auto-escalation.")
                 else:
@@ -499,24 +497,25 @@ def main():
             st.markdown("### Analyst Feedback & Model Tuning")
             f_col1, f_col2, f_col3 = st.columns([1, 1, 2])
 
-            str_idx = str(alert_idx)
-            current_status = feedback.get(str_idx, {}).get("status", "UNREVIEWED")
+            key = alert_row['event_key']
+            current_status = feedback.get(key, {}).get("status", "UNREVIEWED")
             st.write(f"Current Analyst Verdict: **{current_status}**")
 
             if f_col1.button("Confirm True Positive (Escalate)"):
-                feedback[str_idx] = {"status": "CONFIRMED_TRUE_POSITIVE", "timestamp": str(datetime.now())}
+                feedback[key] = {"status": "CONFIRMED_TRUE_POSITIVE", "timestamp": str(datetime.now())}
                 save_feedback(feedback)
-                st.success("Incident Confirmed & Saved.")
+                st.session_state["flash"] = ("success", "Incident confirmed and saved.")
                 st.rerun()
 
             if f_col2.button("Flag as False Positive (Tune)"):
-                feedback[str_idx] = {"status": "FALSE_POSITIVE", "timestamp": str(datetime.now())}
+                feedback[key] = {"status": "FALSE_POSITIVE", "timestamp": str(datetime.now())}
                 save_feedback(feedback)
-                updated = maybe_refresh_entity_profile(profiler, feedback, df_results, alert_row['entity_id'])
+                updated = maybe_refresh_entity_profile(profiler, feedback, df_raw, df_results, alert_row['entity_id'])
                 if updated:
-                    st.warning(f"Flagged as False Positive. Enough rejections accumulated for `{alert_row['entity_id']}` -- baseline profile refreshed to reduce repeat false alarms.")
+                    run_inference.clear()
+                    st.session_state["flash"] = ("warning", f"Flagged as false positive. Enough rejections accumulated for `{alert_row['entity_id']}`, so its baseline profile was refreshed to reduce repeat false alarms.")
                 else:
-                    st.warning("Flagged as False Positive for retraining feedback.")
+                    st.session_state["flash"] = ("warning", f"Flagged as false positive. The profile for `{alert_row['entity_id']}` is refreshed once it has {FP_REFRESH_MIN} false positives.")
                 st.rerun()
 
     # ---------------------------------------------------------------------

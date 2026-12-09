@@ -1,5 +1,7 @@
 # LatentTrace - AI Powered Behavioural Anomaly Detection for SOC Triage
 
+**Author:** Rudra Trivedi
+
 LatentTrace is an AI-powered cybersecurity project that learns normal access behaviour for each user, service account, and edge device, then detects suspicious deviations in near real time. It classifies anomaly types, assigns a risk score, and explains why an event was flagged using SHAP-based feature attribution.
 
 The system is built as a **SOC-style triage engine** focusing on synthetic log generation, behavioural profiling, anomaly classification, explainability, ranked alert queues, entity history timelines, analyst feedback loops, and concept-drift refreshes.
@@ -81,11 +83,12 @@ Graphs the risk score timeline for a selected entity, plotting predicted labels,
 ├── explainability.py      # SHAP-based explanation engine
 ├── profiler.py            # Behavioural profiler + sequential feature engineering
 ├── geo_utils.py           # City coordinates and distance utilities
+├── requirements.txt
 ├── data/
 │   ├── train_logs.csv
 │   ├── streaming_logs.csv
-│   └── analyst_feedback.json
-└── models/
+│   └── analyst_feedback.json   # created by the dashboard (git-ignored)
+└── models/                     # created by detector.py (git-ignored)
     ├── detector.json
     ├── encoders.pkl
     ├── feature_cols.pkl
@@ -105,7 +108,7 @@ Graphs the risk score timeline for a selected entity, plotting predicted labels,
 The `data_generator.py` script creates training and streaming telemetry featuring entity IDs, types, timestamps, source IPs, geo-locations, resources accessed, auth methods, session durations, command sequences, and device fingerprints. It establishes normal behaviour baselines and injects attack patterns (e.g., brute force, impossible travel, credential stuffing, lateral movement).
 
 ### 2. Behavioural Profiling
-The `profiler.py` script engineers temporal and behavioural features such as time since the last event, geo-velocity, device fingerprint novelty, and rolling failed login counts. It builds a global IsolationForest for cold-start fallback and per-entity IsolationForest profiles for entities with sufficient history.
+The `profiler.py` script engineers temporal and behavioural features such as time since the last event, geo-velocity, device fingerprint novelty, and rolling failed login counts. At inference time each entity's last known event from training is used as context, so the first streamed event is still compared against prior behaviour. It builds a global IsolationForest for cold-start fallback and per-entity IsolationForest profiles for entities with sufficient history.
 
 ### 3. Multi-Class Detection
 The `detector.py` script trains an XGBoost multi-class classifier to predict specific anomaly categories. It also computes a realistic top-1% alert budget threshold based on dynamic ranking rather than relying on arbitrary, static cutoffs.
@@ -159,7 +162,7 @@ The dashboard is designed around a **top-1% alert budget** instead of a fixed pr
 
 ## Analyst Feedback Loop
 
-To reduce alert fatigue and handle concept drift, LatentTrace supports basic analyst feedback directly in the dashboard. Analysts can confirm a True Positive to record a validated incident, or flag an event as a False Positive. After accumulating enough false-positive feedback for an entity, its profile can be automatically refreshed to learn the new legitimate behaviour.
+To reduce alert fatigue and handle concept drift, LatentTrace supports basic analyst feedback directly in the dashboard. Analysts can confirm a True Positive to record a validated incident, or flag an event as a False Positive. Once an entity has three false positives on record, those events are added to its history as legitimate behaviour, their device fingerprints become known, and its baseline profile is automatically re-fitted so the same pattern stops being re-flagged.
 
 ---
 
@@ -172,25 +175,27 @@ For brand-new entities with no prior history (e.g., new employees, newly deploye
 ## Installation & Usage
 
 **Requirements:**
-* Python 3.10+ (Recommended)
+* Python 3.10 – 3.12 (the pinned library versions do not ship wheels for newer Python releases)
 * `pip`
 
 **1. Install dependencies:**
 ```bash
-pip install pandas numpy scikit-learn xgboost shap streamlit plotly faker joblib
+python -m venv venv
+# Windows: venv\Scripts\activate    macOS/Linux: source venv/bin/activate
+pip install -r requirements.txt
 ```
 
-**2. Generate synthetic data:**
+**2. Generate synthetic data (optional):**
 ```bash
 python data_generator.py
 ```
-*(This creates `data/train_logs.csv` and `data/streaming_logs.csv`)*
+*(This regenerates `data/train_logs.csv` and `data/streaming_logs.csv`. A generated copy is already included in the repo.)*
 
 **3. Train the profiler and classifier:**
 ```bash
 python detector.py
 ```
-*(This generates the necessary model artefacts inside the `models/` directory)*
+*(This generates the model artefacts inside the `models/` directory. They are not committed, so this step is required before launching the dashboard.)*
 
 **4. Launch the dashboard:**
 ```bash
@@ -211,6 +216,12 @@ streamlit run app.py
 
 ## Research and References
 
-* [Liu, F. T., Ting, K. M., & Zhou, Z.-H. *Isolation Forest* (2008).](https://www.lamda.nju.edu.cn/publication/icdm08b.pdf?utm_source=chatgpt.com)
-* [Du, M., Li, F., Zheng, G., & Srikumar, V. *DeepLog: Anomaly Detection and Diagnosis from System Logs through Deep Learning* (2017).](https://users.cs.utah.edu/~lifeifei/papers/deeplog.pdf?utm_source=chatgpt.com)
-* [Lundberg, S. M., & Lee, S.-I. *A Unified Approach to Interpreting Model Predictions* (2017).](https://arxiv.org/abs/1705.07874?utm_source=chatgpt.com)
+* [Liu, F. T., Ting, K. M., & Zhou, Z.-H. *Isolation Forest* (2008).](https://www.lamda.nju.edu.cn/publication/icdm08b.pdf)
+* [Du, M., Li, F., Zheng, G., & Srikumar, V. *DeepLog: Anomaly Detection and Diagnosis from System Logs through Deep Learning* (2017).](https://users.cs.utah.edu/~lifeifei/papers/deeplog.pdf)
+* [Lundberg, S. M., & Lee, S.-I. *A Unified Approach to Interpreting Model Predictions* (2017).](https://arxiv.org/abs/1705.07874)
+
+---
+
+## Author
+
+**Rudra Trivedi**: design and implementation of LatentTrace.

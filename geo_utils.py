@@ -1,20 +1,16 @@
 """
 Shared geographic utilities.
 
-WHY THIS FILE EXISTS:
-The original submission hardcoded "Moscow, Russia" as the *only* distant
-location ever used for the impossible-travel pattern, and never computed an
-actual distance/time (geo-velocity) anywhere in the pipeline. That means the
-model wasn't detecting "impossible travel" behaviourally -- it was just
-memorizing one unique string that happened to correlate perfectly with one
-label. This module gives every synthetic location a REAL latitude/longitude,
-so profiler.py can compute a genuine geo-velocity (km/h) feature -- which is
-also the exact example given in the hackathon's own deliverables list
-("flagged due to geo-velocity + new device fingerprint").
+Every synthetic location has a real latitude/longitude, so profiler.py can
+compute a genuine geo-velocity (km/h) feature for impossible-travel
+detection, and data_generator.py can pick destinations that are genuinely
+far from an entity's home city.
 """
 import math
 import random
 from typing import Optional, Tuple
+
+import numpy as np
 
 # A small curated set of real cities spanning every continent, so that
 # "home" cities and injected "impossible travel" destinations can be
@@ -71,7 +67,6 @@ def haversine_km_vec(lat1, lon1, lat2, lon2):
     crash) when a coordinate is missing/unresolvable, and clips the
     intermediate term to [0, 1] to avoid a rare arcsin domain error from
     floating-point rounding on near-identical or near-antipodal points."""
-    import numpy as np
     R = 6371.0
     lat1r, lon1r, lat2r, lon2r = (np.radians(lat1), np.radians(lon1),
                                    np.radians(lat2), np.radians(lon2))
