@@ -1,8 +1,8 @@
-# LatentTrace - AI Powered Behavioural Anomaly Detection for SOC Triage
+# AlertRank - AI Powered Behavioural Anomaly Detection for SOC Triage
 
 **Author:** Rudra Trivedi
 
-LatentTrace is an AI-powered cybersecurity project that learns normal access behaviour for each user, service account, and edge device, then detects suspicious deviations in near real time. It classifies anomaly types, assigns a risk score, and explains why an event was flagged using SHAP-based feature attribution.
+AlertRank is an AI-powered cybersecurity project that learns normal access behaviour for each user, service account, and edge device, then detects suspicious deviations in near real time. It classifies anomaly types, assigns a risk score, and explains why an event was flagged using SHAP-based feature attribution.
 
 The system is built as a **SOC-style triage engine** focusing on synthetic log generation, behavioural profiling, anomaly classification, explainability, ranked alert queues, entity history timelines, analyst feedback loops, and concept-drift refreshes.
 
@@ -12,13 +12,13 @@ The system is built as a **SOC-style triage engine** focusing on synthetic log g
 
 Modern security telemetry is sequential, noisy, and highly imbalanced. Signature-based approaches often fail to catch novel, low-and-slow, or behaviour-based attacks. 
 
-LatentTrace addresses this by modelling **normal access behaviour over time** rather than scoring each event as an isolated snapshot. It is designed to detect complex patterns such as brute force attacks, credential stuffing, impossible travel, lateral movement, device spoofing, low-and-slow exfiltration, and insider drift.
+AlertRank addresses this by modelling **normal access behaviour over time** rather than scoring each event as an isolated snapshot. It is designed to detect complex patterns such as brute force attacks, credential stuffing, impossible travel, lateral movement, device spoofing, low-and-slow exfiltration, and insider drift.
 
 ---
 
 ## What the Project Does
 
-LatentTrace works in four primary stages:
+AlertRank works in four primary stages:
 
 1. **Synthetic data generation:** Creates realistic access logs for users, service accounts, and devices, then injects multiple attack patterns.
 2. **Behavioural profiling:** Learns entity-specific normal behaviour using IsolationForest, with a global fallback model for cold-start entities.
@@ -136,7 +136,7 @@ The `app.py` Streamlit dashboard brings everything together for the analyst. It 
 
 ## Feature Engineering
 
-LatentTrace is both sequence-aware and behaviour-aware. Instead of memorising labels, it detects anomalies using explicitly engineered feature categories:
+AlertRank is both sequence-aware and behaviour-aware. Instead of memorising labels, it detects anomalies using explicitly engineered feature categories:
 
 * **Temporal features:** Hour of the day, day of the week, and time elapsed since the last event.
 * **Geo features:** Geographic distance between logins, geo-velocity calculated in km/h, and impossible travel markers.
@@ -156,19 +156,19 @@ LatentTrace is both sequence-aware and behaviour-aware. Instead of memorising la
 
 ## Alert Budget Logic
 
-The dashboard is designed around a **top-1% alert budget** instead of a fixed probability threshold. SOC teams do not review “all events above probability X”; they review the highest priority *N* events within a constrained budget. LatentTrace ranks all events by risk score, isolates the top 1%, and allows analysts to widen or narrow this view using a slider to perfectly align with real-world triage workflows.
+The dashboard is designed around a **top-1% alert budget** instead of a fixed probability threshold. SOC teams do not review “all events above probability X”; they review the highest priority *N* events within a constrained budget. AlertRank ranks all events by risk score, isolates the top 1%, and allows analysts to widen or narrow this view using a slider to perfectly align with real-world triage workflows.
 
 ---
 
 ## Analyst Feedback Loop
 
-To reduce alert fatigue and handle concept drift, LatentTrace supports basic analyst feedback directly in the dashboard. Analysts can confirm a True Positive to record a validated incident, or flag an event as a False Positive. Once an entity has three false positives on record, those events are added to its history as legitimate behaviour, their device fingerprints become known, and its baseline profile is automatically re-fitted so the same pattern stops being re-flagged.
+To reduce alert fatigue and handle concept drift, AlertRank supports basic analyst feedback directly in the dashboard. Analysts can confirm a True Positive to record a validated incident, or flag an event as a False Positive. Once an entity has three false positives on record, those events are added to its history as legitimate behaviour, their device fingerprints become known, and its baseline profile is automatically re-fitted so the same pattern stops being re-flagged.
 
 ---
 
 ## Cold-Start Handling
 
-For brand-new entities with no prior history (e.g., new employees, newly deployed devices, or sparse service accounts), LatentTrace dynamically falls back to a global model. This ensures unseen entities in streaming data are evaluated intelligently rather than causing system failures or blind guessing.
+For brand-new entities with no prior history (e.g., new employees, newly deployed devices, or sparse service accounts), AlertRank dynamically falls back to a global model. This ensures unseen entities in streaming data are evaluated intelligently rather than causing system failures or blind guessing.
 
 ---
 
@@ -224,4 +224,4 @@ streamlit run app.py
 
 ## Author
 
-**Rudra Trivedi**: design and implementation of LatentTrace.
+**Rudra Trivedi**: design and implementation of AlertRank.

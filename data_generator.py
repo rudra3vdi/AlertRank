@@ -366,7 +366,7 @@ class SyntheticDataGenerator:
 
 
 if __name__ == "__main__":
-    print("--- LatentTrace: AI-Powered Behavioral Anomaly Detection ---")
+    print("--- AlertRank: AI-Powered Behavioral Anomaly Detection ---")
     print("Initializing Data Generator...\n")
     generator = SyntheticDataGenerator()
     generator.generate_datasets()

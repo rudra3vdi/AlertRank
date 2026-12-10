@@ -17,7 +17,7 @@ from explainability import RiskExplainer
 AUTHOR = "Rudra Trivedi"
 
 st.set_page_config(
-    page_title="LatentTrace | SOC Behavioral Anomaly Engine",
+    page_title="AlertRank | SOC Behavioral Anomaly Engine",
     page_icon="SOC",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -271,7 +271,7 @@ def maybe_refresh_entity_profile(profiler, feedback, df_raw, df_results, entity_
 # MAIN DASHBOARD INTERFACE
 # -------------------------------------------------------------------------
 def main():
-    st.title("LatentTrace: Behavioral Anomaly Detection SOC Dashboard")
+    st.title("AlertRank: Behavioral Anomaly Detection SOC Dashboard")
     st.caption(f"Real-Time Autonomous Intrusion Profiling & SHAP Explainability Engine · Built by {AUTHOR}")
 
     # messages set just before st.rerun() would otherwise never be seen
@@ -312,7 +312,7 @@ def main():
     # SIDEBAR CONTROLS
     # ---------------------------------------------------------------------
     st.sidebar.header("Triaging Controls")
-    st.sidebar.caption(f"LatentTrace by **{AUTHOR}**")
+    st.sidebar.caption(f"AlertRank by **{AUTHOR}**")
 
     st.sidebar.caption(
         f"Alert budget: top **{budget_k}** events (~1% of {total_events:,}). "
